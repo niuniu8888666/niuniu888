@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>欢乐牛牛 - Telegram 小程序</title>
+<script src="https://telegram.org"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at center, #146c43 0%, #0a3622 100%);
+    color: #fff; height: 100vh; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: rgba(0,0,0,0.3); }
+  .title { font-weight: bold; font-size: 16px; color: #ffd700; letter-spacing: 1px; }
+  .status-bar { text-align: center; font-size: 14px; color: #ffeb3b; padding: 6px; background: rgba(0,0,0,0.2); }
+  .table { flex: 1; position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; }
+  .opponents { display: flex; justify-content: space-between; gap: 8px; }
+  .player-box {
+    background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.15); border-radius: 12px;
+    padding: 8px; flex: 1; text-align: center; position: relative; transition: all 0.3s;
+  }
+  .player-box.banker { border-color: #ffd700; box-shadow: 0 0 12px rgba(255,215,0,0.5); }
+  .banker-badge {
+    position: absolute; top: -8px; right: -6px; background: #ffd700; color: #000;
+    font-size: 11px; font-weight: bold; padding: 2px 6px; border-radius: 10px;
+  }
+  .p-name { font-size: 12px; color: #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-score { font-size: 13px; font-weight: bold; color: #4ade80; margin: 2px 0; }
+  .p-bet { font-size: 11px; color: #fbbf24; height: 14px; }
+  .cards-row { display: flex; justify-content: center; gap: 3px; margin-top: 6px; min-height: 46px; }
+  .card {
+    width: 30px; height: 44px; background: #fff; border-radius: 4px; color: #111;
+    display: flex; flex-direction: column; justify-content: space-between; padding: 2px 3px;
+    font-size: 11px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+  }
+  .card.red { color: #dc2626; }
+  .card.back { background: repeating-linear-gradient(45deg, #1d4ed8, #1d4ed8 4px, #1e40af 4px, #1e40af 8px); border: 1px solid #fff; }
+  .niu-tag {
+    margin-top: 4px; font-size: 12px; font-weight: bold; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255,215,0,0.2); color: #ffd700; display: inline-block; min-height: 20px;
+  }
+  .me-area { background: rgba(0,0,0,0.45); border-radius: 16px; padding: 12px; text-align: center; border: 1px solid rgba(255,255,255,0.2); }
+  .me-cards { display: flex; justify-content: center; gap: 8px; margin: 10px 0; min-height: 76px; }
+  .me-cards .card { width: 52px; height: 76px; font-size: 16px; padding: 5px 6px; border-radius: 6px; }
+  .controls { display: flex; justify-content: center; gap: 10px; min-height: 44px; align-items: center; flex-wrap: wrap; }
+  button {
+    background: linear-gradient(180deg, #facc15 0%, #eab308 100%); color: #111; border: none;
+    padding: 10px 18px; border-radius: 20px; font-weight: bold; font-size: 14px; cursor: pointer;
+    box-shadow: 0 3px 0 #a16207;
+  }
+  button:active { transform: translateY(2px); }
+  button.secondary { background: linear-gradient(180deg, #94a3b8 0%, #64748b 100%); color: #fff; box-shadow: 0 3px 0 #334155; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="title">🐮 欢乐牛牛</div>
+  <div id="tg-user" style="font-size:12px; color:#a7f3d0;">游客玩家</div>
+</div>
+<div class="status-bar" id="status-text">点击下方“开始发牌”开启对局</div>
+
+<div class="table">
+  <div class="opponents" id="opponents-container"></div>
+
+  <div class="me-area" id="me-box">
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:0 8px;">
+      <span id="me-name" style="font-weight:bold; font-size:14px;">我</span>
+      <span id="me-bet" style="color:#fbbf24; font-size:13px;"></span>
+      <span id="me-score" style="color:#4ade80; font-weight:bold; font-size:15px;">积分: 1000</span>
+    </div>
+    <div class="me-cards" id="me-cards"></div>
+    <div class="niu-tag" id="me-niu" style="font-size:14px; margin-bottom:8px;">等待开局</div>
+    <div class="controls" id="controls">
+      <button onclick="startGame()">开始发牌</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    const user = tg.initDataUnsafe?.user;
+    if (user) {
+      const name = user.first_name + (user.last_name ? ' ' + user.last_name : '');
+      document.getElementById('tg-user').innerText = name;
+      document.getElementById('me-name').innerText = name;
+    }
+  }
+
+  const SUITS = ['♠', '♥', '♣', '♦'];
+  const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+  let players = [
+    { id: 0, name: '我', score: 1000, cards: [], bet: 0, isBanker: false, isMe: true },
+    { id: 1, name: '电脑-阿强', score: 1000, cards: [], bet: 0, isBanker: false },
+    { id: 2, name: '电脑-小美', score: 1000, cards: [], bet: 0, isBanker: false },
+    { id: 3, name: '电脑-发哥', score: 1000, cards: [], bet: 0, isBanker: false }
+  ];
+
+  function createDeck() {
+    let deck = [];
+    for (let s of SUITS) {
+      for (let i = 0; i < RANKS.length; i++) {
+        deck.push({
+          suit: s,
+          rank: RANKS[i],
+          num: i + 1,
+          val: Math.min(i + 1, 10),
+          isRed: (s === '♥' || s === '♦')
+        });
+      }
+    }
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    return deck;
+  }
+
+  function evaluateNiu(cards) {
+    const isFiveSmall = cards.every(c => c.num < 5) && cards.reduce((a, b) => a + b.num, 0) <= 10;
+    if (isFiveSmall) return { type: 13, name: '五小牛 (5倍)', mult: 5 };
+
+    const counts = {};
+    cards.forEach(c => counts[c.num] = (counts[c.num] || 0) + 1);
+    if (Object.values(counts).includes(4)) return { type: 12, name: '炸弹牛 (4倍)', mult: 4 };
+
+    if (cards.every(c => c.num > 10)) return { type: 11, name: '五花牛 (4倍)', mult: 4 };
+
+    let maxNiu = -1;
+    for (let i = 0; i < 3; i++) {
+      for (let j = i + 1; j < 4; j++) {
+        for (let k = j + 1; k < 5; k++) {
+          if ((cards[i].val + cards[j].val + cards[k].val) % 10 === 0) {
+            let rem = 0;
+            for (let x = 0; x < 5; x++) {
+              if (x !== i && x !== j && x !== k) rem += cards[x].val;
+            }
+            let niu = rem % 10 === 0 ? 10 : rem % 10;
+            if (niu > maxNiu) maxNiu = niu;
+          }
+        }
+      }
+    }
+
+    if (maxNiu === -1) return { type: 0, name: '无牛', mult: 1 };
+    if (maxNiu === 10) return { type: 10, name: '牛牛 (3倍)', mult: 3 };
+    if (maxNiu >= 7) return { type: maxNiu, name: `牛${maxNiu} (2倍)`, mult: 2 };
+    return { type: maxNiu, name: `牛${maxNiu} (1倍)`, mult: 1 };
+  }
+
+  function getMaxCard(cards) {
+    return [...cards].sort((a, b) => b.num - a.num || SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit))[0];
+  }
+
+  function compareHands(p1, p2) {
+    const r1 = evaluateNiu(p1.cards);
+    const r2 = evaluateNiu(p2.cards);
+    if (r1.type !== r2.type) return r1.type > r2.type ? 1 : -1;
+    const c1 = getMaxCard(p1.cards);
+    const c2 = getMaxCard(p2.cards);
+    if (c1.num !== c2.num) return c1.num > c2.num ? 1 : -1;
+    return SUITS.indexOf(c1.suit) < SUITS.indexOf(c2.suit) ? 1 : -1;
+  }
+
+  function render(revealAll = false, showFour = false) {
+    const oppContainer = document.getElementById('opponents-container');
+    oppContainer.innerHTML = '';
+    players.slice(1).forEach(p => {
+      const res = revealAll ? evaluateNiu(p.cards).name : (p.cards.length ? '已发牌' : '等待');
+      const cardsHtml = p.cards.map(() => `<div class="card ${revealAll ? '' : 'back'}"></div>`).join('');
+      const realCardsHtml = revealAll ? p.cards.map(c =>
+        `<div class="card ${c.isRed ? 'red' : ''}"><div>${c.rank}</div><div style="text-align:right">${c.suit}</div></div>`
+      ).join('') : cardsHtml;
+
+      oppContainer.innerHTML += `
+        <div class="player-box ${p.isBanker ? 'banker' : ''}">
+          ${p.isBanker ? '<div class="banker-badge">庄</div>' : ''}
+          <div class="p-name">${p.name}</div>
+          <div class="p-score">${p.score}</div>
+          <div class="p-bet">${p.bet > 0 && !p.isBanker ? '下注:' + p.bet : ''}</div>
+          <div class="cards-row">${realCardsHtml}</div>
+          <div class="niu-tag">${res}</div>
+        </div>
+      `;
+    });
+
+    const me = players[0];
+    document.getElementById('me-score').innerText = `积分: ${me.score}`;
+    document.getElementById('me-bet').innerText = me.isBanker ? '👑 本局庄家' : (me.bet > 0 ? `下注: ${me.bet}分` : '');
+    const meBox = document.getElementById('me-box');
+    meBox.style.borderColor = me.isBanker ? '#ffd700' : 'rgba(255,255,255,0.2)';
+
+    const meCardsEl = document.getElementById('me-cards');
+    meCardsEl.innerHTML = me.cards.map((c, idx) => {
+      if (showFour && idx === 4) return `<div class="card back"></div>`;
+      return `<div class="card ${c.isRed ? 'red' : ''}"><div>${c.rank}</div><div style="text-align:right;font-size:20px">${c.suit}</div></div>`;
+    }).join('');
+
+    if (revealAll) {
+      document.getElementById('me-niu').innerText = evaluateNiu(me.cards).name;
+    }
+  }
+
+  function startGame() {
+    const deck = createDeck();
+    players.forEach(p => {
+      p.cards = deck.splice(0, 5);
+      p.bet = 0;
+      p.isBanker = false;
+    });
+    document.getElementById('status-text').innerText = '明牌阶段：请选择是否抢庄！';
+    document.getElementById('me-niu').innerText = '先看4张牌，决定是否抢庄';
+    render(false, true);
+    document.getElementById('controls').innerHTML = `
+      <button onclick="chooseBanker(true)">抢庄</button>
+      <button class="secondary" onclick="chooseBanker(false)">不抢</button>
+    `;
+  }
+
+  function chooseBanker(wantBanker) {
+    let candidates = wantBanker ? [0] : [];
+    [1, 2, 3].forEach(id => { if (Math.random() > 0.5) candidates.push(id); });
+        if (candidates.length === 0) candidates.push(0, 1, 2, 3);
+    const bankerId = candidates[Math.floor(Math.random() * candidates.length)];
+    players[bankerId].isBanker = true;
+
+    if (bankerId === 0) {
+      document.getElementById('status-text').innerText = '恭喜抢庄成功！等待闲家下注...';
+      players.slice(1).forEach(p => p.bet = [10, 20, 50][Math.floor(Math.random() * 3)]);
+      render(false, true);
+      document.getElementById('controls').innerHTML = `<button onclick="settleGame()">亮牌比大小</button>`;
+    } else {
+      document.getElementById('status-text').innerText = `${players[bankerId].name} 成为庄家，请选择下注倍数！`;
+      players.slice(1).forEach(p => { if (!p.isBanker) p.bet = [10, 20, 50][Math.floor(Math.random() * 3)]; });
+      render(false, true);
+      document.getElementById('controls').innerHTML = `
+        <button onclick="placeBet(10)">下 10 分</button>
+        <button onclick="placeBet(20)">下 20 分</button>
+        <button onclick="placeBet(50)">下 50 分</button>
+      `;
+    }
+  }
+
+  function placeBet(amount) {
+    players[0].bet = amount;
+    settleGame();
+  }
+
+  function settleGame() {
+    const banker = players.find(p => p.isBanker);
+    const bankerRes = evaluateNiu(banker.cards);
+    let meDelta = 0;
+
+    players.forEach(p => {
+      if (p.isBanker) return;
+      const pRes = evaluateNiu(p.cards);
+      const win = compareHands(p, banker) > 0;
+      const mult = win ? pRes.mult : bankerRes.mult;
+      const delta = p.bet * mult;
+      if (win) {
+        p.score += delta;
+        banker.score -= delta;
+        if (p.isMe) meDelta += delta;
+        if (banker.isMe) meDelta -= delta;
+      } else {
+        p.score -= delta;
+        banker.score += delta;
+        if (p.isMe) meDelta -= delta;
+        if (banker.isMe) meDelta += delta;
+      }
+    });
+
+    render(true, false);
+    const sign = meDelta >= 0 ? `+${meDelta}` : `${meDelta}`;
+    document.getElementById('status-text').innerText = `本局结算完成！你的盈亏：${sign} 分`;
+    document.getElementById('controls').innerHTML = `<button onclick="startGame()">再来一局</button>`;
+  }
+
+  render();
+</script>
+</body>
+</html>
